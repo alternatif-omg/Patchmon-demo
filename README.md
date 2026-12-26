@@ -2,7 +2,7 @@
   <img src="docs/assets/patchmon-logo-light.png" alt="PatchMon Logo" width="420">
 </p>
 
-# PatchMon — Server Patch, EOL & CVE Monitor
+# PatchMon (Server Patch, EOL & CVE Monitor)
 
 Pemantau kerentanan (**CVE**), status patch vendor, status masa dukungan (**EOL**), dan peta aplikasi lintas server yang **ringan**, **read-only**, dan **privat** untuk infrastruktur server Linux. Seluruh distribusi server dan agent menggunakan image Docker resmi di **GHCR (`ghcr.io/alternatif-omg/patchmon-demo`)** tanpa instalasi Python/`pip`/`pipx` di server.
 
@@ -10,14 +10,9 @@ Pemantau kerentanan (**CVE**), status patch vendor, status masa dukungan (**EOL*
 
 ## 1. Arsitektur Singkat
 
-```mermaid
-flowchart LR
-    Admin["Laptop Admin"] -->|"SSH Tunnel (127.0.0.1)"| Hub["PatchMon Hub (Docker)<br/>WebUI :8080 (loopback) | Ingest :8443"]
-    Viewer["User Viewer (Opsional)"] -->|"VPN Privat (NetBird / Tailscale)"| Hub
-    Agent["Server Target (Agent Docker Read-Only)<br/>Mount: /:/host:ro, docker.sock:ro"] -->|"HTTPS /api/v1/hub/ingest + heartbeat"| Hub
-    WT["patchmon-watchtower (Opsional Terkunci)<br/>--label-enable patchmon-agent (03:00 WIB)"] -.->|"Auto-update agent saja"| Agent
-    Hub -->|"Sinkronisasi Terpusat (Read-Only)"| Feeds["Ubuntu OVAL / Debian Tracker / GHSA<br/>OSV.dev / CISA KEV / EPSS / PoC / EOL"]
-```
+<img width="930" height="573" alt="image" src="https://github.com/user-attachments/assets/55b5e0db-efd7-438a-897f-50ba506e398f" />
+
+
 
 - **Server Utama (Hub):** Menyimpan database SQLite (`/data/patchmon.db`), konfigurasi (`/data/config.yaml`), WebUI, engine pencocokan CVE terpusat, serta scheduler notifikasi & laporan mingguan.
 - **Server Target (Agent Read-Only):** Hanya bertugas mengumpulkan inventaris mentah paket, kernel, container aktif, dan lockfile (`schema_version=3`), lalu mengirimkannya ke endpoint ingest Hub menggunakan **Agent ID & Token 256-bit**.
