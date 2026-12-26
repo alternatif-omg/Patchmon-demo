@@ -1,0 +1,316 @@
+{% extends "base.html" %}
+{% block title %}Peta Aplikasi — patchmon{% endblock %}
+{% block page_title %}Peta Aplikasi{% endblock %}
+
+{% block content %}
+<div class="card">
+  <div class="card-head" style="margin-bottom:10px;">
+    <div>
+      <h2 class="card-title">Peta Aplikasi Otomatis</h2>
+      <p class="card-sub">Dikelompokkan otomatis dari data scan: <strong>Aplikasi &rarr; Proxy/LB &rarr; Server &amp; Runtime</strong>.</p>
+    </div>
+    <div class="chip-row">
+      {% for a in application_map.apps %}
+      <a href="/topology?app={{ a.id | urlencode }}" class="var-chip" style="text-decoration:none;{% if selected_app_id == a.id %}background:var(--teal-deep);color:#fff;border-color:var(--teal-deep);{% endif %}">{{ a.name }} ({{ a.cves | length }})</a>
+      {% endfor %}
+    </div>
+  </div>
+
+  {% if application_map.apps %}
+  <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap;font-size:12px;">
+    <span class="muted">Geser kanvas dengan mouse, scroll untuk zoom:</span>
+    <button type="button" class="btn btn-sm" onclick="zoomMap(0.1)">+</button>
+    <button type="button" class="btn btn-sm" onclick="zoomMap(-0.1)">-</button>
+    <button type="button" class="btn btn-sm" onclick="resetMap()">1:1</button>
+  </div>
+  <div id="app-map-viewport" style="position:relative;overflow:auto;border:1px solid var(--border);border-radius:12px;background:var(--bg-subtle);height:480px;cursor:grab;user-select:none;">
+    <div id="app-map-canvas" style="position:relative;min-width:1100px;height:560px;transform-origin:0 0;">
+      <svg id="app-map-edges" width="1100" height="560" style="position:absolute;inset:0;pointer-events:none;"></svg>
+      <div id="app-map-nodes" style="position:absolute;inset:0;"></div>
+    </div>
+  </div>
+  {% else %}
+  <div class="plain-box muted">Belum ada aplikasi terdeteksi. Jalankan scan atau tunggu agent melapor.</div>
+  {% endif %}
+</div>
+
+{% if selected_app %}
+<div class="card">
+  <div class="card-head">
+    <div>
+      <h2 class="card-title">Aplikasi: {{ selected_app.name }}</h2>
+      <p class="card-sub">Proxy/LB: {{ selected_app.lbas | join(', ') or 'Langsung tanpa LB' }} · {{ selected_app.servers | length }} server</p>
+    </div>
+  </div>
+  <div>
+    <div class="layer-box">
+      <div class="layer-title"><span>Server &amp; Runtime</span><span>{{ selected_app.servers | length }}</span></div>
+      {% for s in selected_app.servers %}
+      <div class="layer-item" style="cursor:default;">
+        <strong class="mono">{{ s.server_name }}</strong>
+        <span class="badge {% if s.runtime == 'Docker' %}b-med{% else %}b-low{% endif %}">{{ s.runtime }}</span>
+        {% if s.cicd %}<span class="badge b-high">CI/CD</span>{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<div class="card">
+  <div class="card-head"><div><h2 class="card-title">Ringkasan Kelompok Aplikasi</h2><p class="card-sub">100% otomatis dari fakta server yang di-scan.</p></div></div>
+  <div class="grid-2">
+    {% for a in application_map.apps %}
+    <div class="layer-box">
+      <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:6px;">
+        <strong>{{ a.name }}</strong>
+        <a href="/topology?app={{ a.id | urlencode }}" class="btn btn-sm">Fokus</a>
+      </div>
+      <div class="muted" style="font-size:12px;margin-bottom:6px;">LB: {{ a.lbas | join(', ') or 'Tanpa LB' }} · {{ a.servers | length }} server</div>
+      <div style="display:flex;gap:5px;flex-wrap:wrap;">
+        {% for c in a.cves[:8] %}
+        <button type="button" class="badge {% if c.severity == 'CRITICAL' %}b-crit{% elif c.severity == 'HIGH' %}b-high{% elif c.severity == 'MEDIUM' %}b-med{% else %}b-low{% endif %}"
+                hx-get="/partials/drawer?key={{ c.drawer_key | urlencode }}" hx-target="#drawer-content" hx-swap="innerHTML" onclick="openDrawer()" style="cursor:pointer;">{{ c.vuln_id }} ({{ "%.1f"|format(c.cvss_score) if (c.cvss_score or 0) > 0 else c.severity }})</button>
+        {% else %}<span class="badge b-ok">0 CVE</span>{% endfor %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+
+{% if application_map.apps %}
+<script>
+  var MAP_APPS = {{ application_map.apps | tojson }};
+  var MAP_SELECTED = {{ selected_app_id | tojson }};
+  var mapZoom = 1, mapX = 0, mapY = 0, mapDrag = false, mapMoved = false, mapStartX = 0, mapStartY = 0;
+  var mapNodePositions = {};
+  var mapNodeData = [];
+  var mapEdges = [];
+  function renderEdges() {
+    var maxX = 1100, maxY = 480;
+    mapNodeData.forEach(function(n) {
+      var p = mapNodePositions[n.id] || n;
+      maxX = Math.max(maxX, p.x + 240);
+      maxY = Math.max(maxY, p.y + 80);
+    });
+    var canvas = document.getElementById('app-map-canvas');
+    var svg = document.getElementById('app-map-edges');
+    if (canvas) { canvas.style.width = maxX + 'px'; canvas.style.height = maxY + 'px'; }
+    if (svg) { svg.setAttribute('width', maxX); svg.setAttribute('height', maxY); svg.style.width = maxX + 'px'; svg.style.height = maxY + 'px'; }
+    var byId = {};
+    mapNodeData.forEach(function(n){ byId[n.id] = n; });
+    document.getElementById('app-map-edges').innerHTML = mapEdges.map(function(e) {
+      var from = byId[e.from], to = byId[e.to];
+      var fp = mapNodePositions[e.from], tp = mapNodePositions[e.to];
+      if (!from || !to || !fp || !tp) return '';
+      var x1 = fp.x + 220, y1 = fp.y + 25, x2 = tp.x, y2 = tp.y + 25;
+      return '<path d="M' + x1 + ',' + y1 + ' C' + ((x1 + x2) / 2) + ',' + y1 + ' ' + ((x1 + x2) / 2) + ',' + y2 + ' ' + x2 + ',' + y2 + '" fill="none" stroke="' + e.color + '" stroke-width="1.8" stroke-opacity="0.7"/>';
+    }).join('');
+  }
+  function nodeIconSvg(n) {
+    var k = String(n.iconHint || n.title || '').toLowerCase();
+    if (n.kind === 'app') {
+      if (k.indexOf('php') >= 0 || k.indexOf('laravel') >= 0 || k.indexOf('composer') >= 0 || k.indexOf('symfony') >= 0) {
+        return '<svg viewBox="0 0 24 24" width="22" height="22"><ellipse cx="12" cy="12" rx="10.8" ry="7.6" fill="#777BB4"/><text x="12" y="14.7" text-anchor="middle" fill="#fff" font-size="7.4" font-weight="800" font-family="sans-serif">PHP</text></svg>';
+      }
+      if (k.indexOf('go') >= 0 || k.indexOf('vpn') >= 0) {
+        return '<svg viewBox="0 0 24 24" width="22" height="22"><rect x="1.5" y="4.5" width="21" height="15" rx="7.5" fill="#00ADD8"/><text x="12" y="14.8" text-anchor="middle" fill="#fff" font-size="8.4" font-weight="800" font-family="sans-serif">GO</text></svg>';
+      }
+      if (k.indexOf('npm') >= 0 || k.indexOf('node') >= 0 || k.indexOf('next') >= 0) {
+        return '<svg viewBox="0 0 24 24" width="22" height="22"><polygon points="12,2 21,7 21,17 12,22 3,17 3,7" fill="#339933"/><text x="12" y="14.9" text-anchor="middle" fill="#fff" font-size="7.6" font-weight="800" font-family="sans-serif">JS</text></svg>';
+      }
+      if (k.indexOf('python') >= 0 || k.indexOf('pip') >= 0) {
+        return '<svg viewBox="0 0 24 24" width="22" height="22"><rect x="1.5" y="1.5" width="21" height="21" rx="6" fill="#EFF6FF" stroke="#3776AB" stroke-width="1.2"/><path d="M12 5c-2.8 0-3 1.2-3 2.6V9h3.2v.8H7.8C6.3 9.8 5.2 10.9 5.2 12.6c0 1.8 1 2.8 2.4 2.8h1.3v-1.7c0-1.3 1.1-2.4 2.5-2.4h3c1.1 0 2-.9 2-2V7.6C16.4 6 14.8 5 12 5z" fill="#3776AB"/><path d="M12 19c2.8 0 3-1.2 3-2.6V15h-3.2v-.8h4.4c1.5 0 2.6-1.1 2.6-2.8 0-1.8-1-2.8-2.4-2.8h-1.3v1.7c0 1.3-1.1 2.4-2.5 2.4h-3c-1.1 0-2 .9-2 2v1.7C7.6 18 9.2 19 12 19z" fill="#F2C94C"/></svg>';
+      }
+      return '<svg viewBox="0 0 24 24" width="22" height="22"><path d="M12 2.5l8.5 4.8v9.4L12 21.5l-8.5-4.8V7.3L12 2.5z" fill="#DBEAFE" stroke="#2563EB" stroke-width="1.5" stroke-linejoin="round"/><path d="M3.5 7.3L12 12l8.5-4.7M12 12v9.5" fill="none" stroke="#2563EB" stroke-width="1.4"/></svg>';
+    }
+    if (n.kind === 'lb') {
+      if (k.indexOf('nginx') >= 0) {
+        return '<svg viewBox="0 0 24 24" width="22" height="22"><polygon points="12,1.8 21,6.9 21,17.1 12,22.2 3,17.1 3,6.9" fill="#009639"/><path d="M8.5 16.2V7.8l7 8.4V7.8" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+      }
+      if (k.indexOf('caddy') >= 0) {
+        return '<svg viewBox="0 0 24 24" width="22" height="22"><rect x="1.5" y="1.5" width="21" height="21" rx="6" fill="#1F88C0"/><text x="12" y="15.1" text-anchor="middle" fill="#fff" font-size="7.6" font-weight="800" font-family="sans-serif">CD</text></svg>';
+      }
+      return '<svg viewBox="0 0 24 24" width="22" height="22"><circle cx="12" cy="12" r="10" fill="#ECFDF5" stroke="#10B981" stroke-width="1.6"/><path d="M7 12h10M13 8l4 4-4 4" fill="none" stroke="#059669" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    }
+    if (n.kind === 'server') {
+      if (k.indexOf('docker') >= 0) {
+        return '<svg viewBox="0 0 24 24" width="22" height="22"><rect x="1.5" y="1.5" width="21" height="21" rx="6" fill="#EFF6FF" stroke="#2496ED" stroke-width="1.2"/><rect x="5" y="10.2" width="2.7" height="2.4" fill="#2496ED"/><rect x="8.3" y="10.2" width="2.7" height="2.4" fill="#2496ED"/><rect x="11.6" y="10.2" width="2.7" height="2.4" fill="#2496ED"/><rect x="8.3" y="7.2" width="2.7" height="2.4" fill="#2496ED"/><rect x="11.6" y="7.2" width="2.7" height="2.4" fill="#2496ED"/><path d="M4.2 13.6h13.3c1.5 0 2.5-.7 3.1-1.7-.8-.2-1.8-.1-2.4.4-.2-1-.9-1.7-1.6-2.1-.3.8-.2 1.8.3 2.5H4.2c0 3 2.3 5 6.2 5 4.4 0 7.6-2 9-5.4" fill="none" stroke="#2496ED" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+      }
+      return '<svg viewBox="0 0 24 24" width="22" height="22"><circle cx="12" cy="12" r="10.5" fill="#E95420"/><circle cx="12" cy="12" r="4.8" fill="none" stroke="#fff" stroke-width="2.1"/><circle cx="12" cy="5.5" r="1.5" fill="#fff"/><circle cx="6.4" cy="15.2" r="1.5" fill="#fff"/><circle cx="17.6" cy="15.2" r="1.5" fill="#fff"/></svg>';
+    }
+    if (n.kind === 'cve') {
+      if (k.indexOf('php') >= 0 || k.indexOf('laravel') >= 0 || k.indexOf('composer') >= 0 || k.indexOf('symfony') >= 0 || k.indexOf('packagist') >= 0) {
+        return '<svg viewBox="0 0 24 24" width="22" height="22"><ellipse cx="12" cy="12" rx="10.8" ry="7.6" fill="#777BB4"/><text x="12" y="14.7" text-anchor="middle" fill="#fff" font-size="7.4" font-weight="800" font-family="sans-serif">PHP</text></svg>';
+      }
+      if (k.indexOf('npm') >= 0 || k.indexOf('node') >= 0 || k.indexOf('next') >= 0 || k.indexOf('axios') >= 0) {
+        return '<svg viewBox="0 0 24 24" width="22" height="22"><polygon points="12,2 21,7 21,17 12,22 3,17 3,7" fill="#339933"/><text x="12" y="14.9" text-anchor="middle" fill="#fff" font-size="7.6" font-weight="800" font-family="sans-serif">JS</text></svg>';
+      }
+      if (k.indexOf('golang') >= 0 || /(^|\s)go(\s|$)/.test(k) || k.indexOf('google.golang') >= 0 || k.indexOf('grpc') >= 0) {
+        return '<svg viewBox="0 0 24 24" width="22" height="22"><rect x="1.5" y="4.5" width="21" height="15" rx="7.5" fill="#00ADD8"/><text x="12" y="14.8" text-anchor="middle" fill="#fff" font-size="8.4" font-weight="800" font-family="sans-serif">GO</text></svg>';
+      }
+      if (k.indexOf('pypi') >= 0 || k.indexOf('python') >= 0 || k.indexOf('pip') >= 0) {
+        return '<svg viewBox="0 0 24 24" width="22" height="22"><rect x="1.5" y="1.5" width="21" height="21" rx="6" fill="#EFF6FF" stroke="#3776AB" stroke-width="1.2"/><path d="M12 5c-2.8 0-3 1.2-3 2.6V9h3.2v.8H7.8C6.3 9.8 5.2 10.9 5.2 12.6c0 1.8 1 2.8 2.4 2.8h1.3v-1.7c0-1.3 1.1-2.4 2.5-2.4h3c1.1 0 2-.9 2-2V7.6C16.4 6 14.8 5 12 5z" fill="#3776AB"/><path d="M12 19c2.8 0 3-1.2 3-2.6V15h-3.2v-.8h4.4c1.5 0 2.6-1.1 2.6-2.8 0-1.8-1-2.8-2.4-2.8h-1.3v1.7c0 1.3-1.1 2.4-2.5 2.4h-3c-1.1 0-2 .9-2 2v1.7C7.6 18 9.2 19 12 19z" fill="#F2C94C"/></svg>';
+      }
+      if (k.indexOf('nginx') >= 0) {
+        return '<svg viewBox="0 0 24 24" width="22" height="22"><polygon points="12,1.8 21,6.9 21,17.1 12,22.2 3,17.1 3,6.9" fill="#009639"/><path d="M8.5 16.2V7.8l7 8.4V7.8" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+      }
+      if (k.indexOf('postgres') >= 0) {
+        return '<svg viewBox="0 0 24 24" width="22" height="22"><rect x="1.5" y="1.5" width="21" height="21" rx="6" fill="#336791"/><text x="12" y="15.2" text-anchor="middle" fill="#fff" font-size="8.6" font-weight="800" font-family="sans-serif">PG</text></svg>';
+      }
+      if (k.indexOf('debian') >= 0) {
+        return '<svg viewBox="0 0 24 24" width="22" height="22"><circle cx="12" cy="12" r="10.5" fill="#FCE7F3" stroke="#A80030" stroke-width="1.3"/><path d="M13.5 7c2.8.3 4.5 2.4 4.2 5-.3 2.8-2.8 4.8-5.7 4.5-2.6-.3-4.3-2.5-4-5 .3-2 2-3.3 3.8-3 1.4.2 2.3 1.4 2.1 2.7-.2 1-.9 1.6-1.8 1.5" fill="none" stroke="#A80030" stroke-width="2" stroke-linecap="round"/></svg>';
+      }
+      if (k.indexOf('alpine') >= 0) {
+        return '<svg viewBox="0 0 24 24" width="22" height="22"><circle cx="12" cy="12" r="10.5" fill="#0D597F"/><path d="M5.5 15.8L10.2 8.5l2.8 4.2 1.8-2.3 3.7 5.4z" fill="#fff"/></svg>';
+      }
+      if (k.indexOf('ubuntu') >= 0) {
+        return '<svg viewBox="0 0 24 24" width="22" height="22"><circle cx="12" cy="12" r="10.5" fill="#E95420"/><circle cx="12" cy="12" r="4.8" fill="none" stroke="#fff" stroke-width="2.1"/><circle cx="12" cy="5.5" r="1.5" fill="#fff"/><circle cx="6.4" cy="15.2" r="1.5" fill="#fff"/><circle cx="17.6" cy="15.2" r="1.5" fill="#fff"/></svg>';
+      }
+    }
+    return '<svg viewBox="0 0 24 24" width="22" height="22"><path d="M12 2.8l8 3.6v5.2c0 5-3.4 8.9-8 10.2-4.6-1.3-8-5.2-8-10.2V6.4l8-3.6z" fill="' + n.color + '" fill-opacity="0.18" stroke="' + n.color + '" stroke-width="1.8"/><path d="M12 8v4.5M12 15.8h.01" fill="none" stroke="' + n.color + '" stroke-width="2.1" stroke-linecap="round"/></svg>';
+  }
+  function renderMap() {
+    var apps = MAP_SELECTED && MAP_SELECTED !== 'all' ? MAP_APPS.filter(function(a){ return a.id === MAP_SELECTED; }) : MAP_APPS;
+    var nodes = [], edges = [];
+    var y = 18;
+    apps.forEach(function(a, ai) {
+      var ay = y;
+      var appHint = a.name + ' ' + a.cves.map(function(c){ return (c.package_names || []).join(' '); }).join(' ');
+      nodes.push({x: 16, y: ay, kind: 'app', iconHint: appHint, title: 'Aplikasi: ' + a.name, sub: a.servers.length + ' server · ' + a.cves.length + ' CVE', color: '#3b82f6', id: 'app-' + a.id});
+      var lby = ay + 60;
+      var lbLabel = a.lbas.join(', ') || 'Langsung';
+      nodes.push({x: 265, y: lby, kind: 'lb', iconHint: lbLabel, title: 'LB: ' + lbLabel, sub: a.lbas.length ? 'Proxy / Load Balancer' : 'Tanpa LB', color: '#10b981', id: 'lb-' + a.id});
+      edges.push({from: 'app-' + a.id, to: 'lb-' + a.id, color: '#10b981'});
+      var sy = lby + 60;
+      a.servers.forEach(function(s, si) {
+        var sx = 510;
+        var yy = sy + si * 58;
+        nodes.push({x: sx, y: yy, kind: 'server', iconHint: s.runtime + ' ' + s.server_name, title: s.server_name, sub: s.runtime + (s.cicd ? ' · CI/CD' : ''), color: '#64748b', id: 'server-' + a.id + '-' + si});
+        edges.push({from: 'lb-' + a.id, to: 'server-' + a.id + '-' + si, color: '#64748b'});
+      });
+      var cy = lby + 114;
+      var cveNodes = (a.cve_groups && a.cve_groups.length) ? a.cve_groups : a.cves.map(function(c){
+        return {
+          id: c.drawer_key,
+          title: c.vuln_id,
+          cve_count: 1,
+          cvss_score: c.cvss_score,
+          severity: c.severity,
+          patch_bucket: c.patch_bucket,
+          pkg_key: c.drawer_key,
+          drawer_key: c.drawer_key,
+          package_names: c.package_names || [c.package_name],
+          ecosystems: c.ecosystems || [],
+          categories: c.categories || [],
+          server_ids: c.server_ids || [],
+          server_names: c.server_names || []
+        };
+      });
+      cveNodes.forEach(function(g) {
+        var cx = 775;
+        var scoreTxt = Number(g.cvss_score || 0) > 0 ? Number(g.cvss_score).toFixed(1) : (g.severity || '-');
+        var cntTxt = g.cve_count > 1 ? (' · ' + g.cve_count + ' CVE') : '';
+        var pkgPreview = (g.package_names || []).slice(0, 2).join(', ') + ((g.package_names || []).length > 2 ? ' (+lainnya)' : '');
+        nodes.push({
+          x: cx,
+          y: cy,
+          kind: 'cve',
+          iconHint: (g.package_names || []).join(' ') + ' ' + (g.ecosystems || []).join(' ') + ' ' + (g.categories || []).join(' ') + ' ' + g.title,
+          title: g.title + cntTxt + ' (' + scoreTxt + ')',
+          sub: pkgPreview + ' · ' + (g.server_names || []).join(', '),
+          color: g.patch_bucket === 'unpatched' ? '#ef4444' : (g.patch_bucket === 'investigation' ? '#3b82f6' : '#f59e0b'),
+          key: g.pkg_key || g.drawer_key,
+          id: 'cve-' + a.id + '-' + g.id
+        });
+        (g.server_ids || []).forEach(function(serverId) {
+          var serverIndex = a.servers.findIndex(function(s){ return s.server_id === serverId; });
+          if (serverIndex >= 0) edges.push({from: 'server-' + a.id + '-' + serverIndex, to: 'cve-' + a.id + '-' + g.id, color: g.patch_bucket === 'unpatched' ? '#ef4444' : '#f59e0b'});
+        });
+        cy += 58;
+      });
+      y = Math.max(cy + 24, sy + a.servers.length * 58 + 30, ay + 155);
+    });
+    nodes.forEach(function(n) {
+      if (mapNodePositions[n.id]) { n.x = mapNodePositions[n.id].x; n.y = mapNodePositions[n.id].y; }
+      else mapNodePositions[n.id] = {x: n.x, y: n.y};
+    });
+    mapNodeData = nodes;
+    mapEdges = edges;
+    renderEdges();
+    var nodeBox = document.getElementById('app-map-nodes');
+    nodeBox.replaceChildren();
+    nodes.forEach(function(n) {
+      var el = document.createElement('div');
+      el.dataset.nodeId = n.id;
+      el.style.cssText = 'position:absolute;left:' + n.x + 'px;top:' + n.y + 'px;width:220px;height:50px;background:var(--bg-card);border:1px solid var(--border-strong);border-left:4px solid ' + n.color + ';border-radius:9px;padding:6px 10px;cursor:move;touch-action:none;box-shadow:var(--shadow-card);display:flex;align-items:center;gap:8px;';
+      var ico = document.createElement('span');
+      ico.style.cssText = 'flex-shrink:0;display:flex;align-items:center;justify-content:center;width:22px;height:22px;';
+      ico.innerHTML = nodeIconSvg(n);
+      var txtWrap = document.createElement('div');
+      txtWrap.style.cssText = 'min-width:0;flex:1;';
+      var title = document.createElement('div');
+      title.style.cssText = 'font-size:12px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+      title.textContent = n.title;
+      var sub = document.createElement('div');
+      sub.className = 'muted';
+      sub.style.cssText = 'font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+      sub.textContent = n.sub;
+      txtWrap.append(title, sub);
+      el.append(ico, txtWrap);
+      if (n.key) {
+        el.setAttribute('hx-get', '/partials/drawer?key=' + encodeURIComponent(n.key));
+        el.setAttribute('hx-target', '#drawer-content');
+        el.setAttribute('hx-swap', 'innerHTML');
+        el.addEventListener('click', function(){ if (typeof window.openDrawer === 'function') window.openDrawer(); });
+      }
+      nodeBox.appendChild(el);
+    });
+    if (window.htmx) htmx.process(nodeBox);
+    var canvas = document.getElementById('app-map-canvas');
+    if (canvas) canvas.style.height = Math.max(480, y + 30) + 'px';
+    renderEdges();
+  }
+  function applyMapTransform() {
+    var c = document.getElementById('app-map-canvas');
+    if (c) c.style.transform = 'translate(' + mapX + 'px,' + mapY + 'px) scale(' + mapZoom + ')';
+  }
+  function zoomMap(d) { mapZoom = Math.max(0.55, Math.min(1.6, +(mapZoom + d).toFixed(2))); applyMapTransform(); }
+  function resetMap() { mapZoom = 1; mapX = 0; mapY = 0; applyMapTransform(); }
+  (function(){
+    var vp = document.getElementById('app-map-viewport');
+    if (!vp) return;
+    var activeNode = null, pointerStart = null;
+    vp.addEventListener('pointerdown', function(e){
+      var node = e.target.closest('[data-node-id]');
+      if (node) {
+        activeNode = node;
+        pointerStart = {id: node.dataset.nodeId, x: e.clientX, y: e.clientY, left: parseFloat(node.style.left), top: parseFloat(node.style.top)};
+        node.setPointerCapture(e.pointerId);
+        e.preventDefault();
+      } else if (e.pointerType === 'mouse') {
+        mapDrag = true; mapMoved = false; mapStartX = e.clientX - mapX; mapStartY = e.clientY - mapY; vp.style.cursor = 'grabbing';
+      }
+    });
+    vp.addEventListener('pointermove', function(e){
+      if (activeNode && pointerStart) {
+        var dx = (e.clientX - pointerStart.x) / mapZoom, dy = (e.clientY - pointerStart.y) / mapZoom;
+        if (Math.abs(dx) > 3 || Math.abs(dy) > 3) mapMoved = true;
+        var x = pointerStart.left + dx, y = pointerStart.top + dy;
+        mapNodePositions[pointerStart.id] = {x: x, y: y};
+        activeNode.style.left = x + 'px';
+        activeNode.style.top = y + 'px';
+        renderEdges();
+        return;
+      }
+      if (mapDrag) { mapX = e.clientX - mapStartX; mapY = e.clientY - mapStartY; applyMapTransform(); }
+    });
+    vp.addEventListener('pointerup', function(){ activeNode = null; pointerStart = null; if (mapDrag) { mapDrag = false; vp.style.cursor = 'grab'; } });
+    vp.addEventListener('pointercancel', function(){ activeNode = null; pointerStart = null; mapDrag = false; vp.style.cursor = 'grab'; });
+    vp.addEventListener('click', function(e){ if (mapMoved) { e.preventDefault(); e.stopPropagation(); mapMoved = false; } }, true);
+    vp.addEventListener('wheel', function(e){ e.preventDefault(); zoomMap(e.deltaY < 0 ? 0.08 : -0.08); }, { passive: false });
+  })();
+  renderMap();
+</script>
+{% endif %}
+{% endblock %}

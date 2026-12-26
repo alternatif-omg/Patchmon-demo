@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Masuk — patchmon</title>
+  <link rel="icon" type="image/svg+xml" href="/static/img/patchmon-logo.svg?v={{ app_version }}">
+  <link rel="stylesheet" href="/static/css/app.css?v={{ app_version }}">
+  <script>
+    (function(){
+      var t = localStorage.getItem('patchmon_theme');
+      if (t === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+    })();
+  </script>
+</head>
+<body class="login-body">
+  <div class="login-card">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;">
+      <div style="display:flex;align-items:center;gap:11px;">
+        <div class="brand-mark" aria-hidden="true">
+          <img src="/static/img/patchmon-logo.svg?v={{ app_version }}" alt="" width="36" height="36">
+        </div>
+        <div>
+          <div class="brand-name">patchmon</div>
+          <div class="brand-ver">{% if (has_viewers and not is_local_host) or prefill_email %}Akses Tim (Read-Only){% else %}Dashboard PC Admin Lokal{% endif %}</div>
+        </div>
+      </div>
+      <button type="button" class="btn-theme-icon" onclick="toggleTheme()" title="Ganti tema terang / gelap" aria-label="Ganti tema terang atau gelap">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M19.5 14.2A7.8 7.8 0 0 1 9.8 4.5a7.8 7.8 0 1 0 9.7 9.7z"/>
+          <path d="M17.5 4.2l.6 1.5 1.5.6-1.5.6-.6 1.5-.6-1.5-1.5-.6 1.5-.6.6-1.5z" fill="currentColor" stroke="none"/>
+          <path d="M20.6 9.2l.35.9.9.35-.9.35-.35.9-.35-.9-.9-.35.9-.35.35-.9z" fill="currentColor" stroke="none"/>
+        </svg>
+      </button>
+    </div>
+
+    {% if activated %}
+    <div class="status-banner ok" style="margin-bottom:14px;padding:10px 12px;font-size:13px;">
+      <span class="status-banner-title" style="font-size:12.5px;">Undangan berhasil diaktivasi. Silakan masuk dengan email &amp; password Anda.</span>
+    </div>
+    {% endif %}
+
+    <h1 style="margin:0 0 6px;font-size:18px;">Masuk ke Dashboard</h1>
+    {% if (has_viewers and not is_local_host) or prefill_email %}
+    <p class="muted" style="margin:0 0 16px;font-size:13px;">Masukkan email undangan dan password Anda untuk melihat dashboard.</p>
+    {% else %}
+    <p class="muted" style="margin:0 0 16px;font-size:13px;">Masukkan password Admin untuk membuka dashboard lokal.</p>
+    {% endif %}
+
+    {% if not ((has_viewers and not is_local_host) or prefill_email) %}
+    {% if is_default_password %}
+    <div class="status-banner warn" style="margin-bottom:16px;padding:11px 13px;display:block;">
+      <div class="status-banner-title" style="font-size:12.5px;">Himbauan Keamanan</div>
+      <div class="status-banner-desc" style="font-size:12px;">
+        Password default: <strong class="mono">admin123</strong>. Setelah masuk, segera ganti password di menu <strong>Pengaturan &rarr; Keamanan &amp; Ganti Password</strong>.
+      </div>
+    </div>
+    {% else %}
+    <div class="info-note" style="margin-bottom:16px;">
+      <span>Password default instalasi awal adalah <strong class="mono">admin123</strong>. Demi keamanan, segera ubah &amp; perbarui secara berkala melalui menu <strong>Pengaturan</strong>.</span>
+    </div>
+    {% endif %}
+    {% endif %}
+
+    {% if error %}
+    <div class="status-banner danger" style="margin-bottom:14px;padding:10px 12px;font-size:13px;">
+      <span class="status-banner-title" style="font-size:12.5px;">{{ error }}</span>
+    </div>
+    {% endif %}
+
+    <form method="post" action="/login">
+      <div class="field" id="login-email-field" style="margin-bottom:12px;{% if not ((has_viewers and not is_local_host) or prefill_email) %}display:none;{% endif %}">
+        <label for="email">Email</label>
+        <input id="email" class="input" name="email" type="email" value="{{ prefill_email or '' }}" placeholder="nama@perusahaan.id" autocomplete="username" style="width:100%;height:40px;">
+      </div>
+      <div class="field" style="margin-bottom:16px;">
+        <label for="password">Password</label>
+        <input id="password" class="input" name="password" type="password" placeholder="Masukkan password..." required autofocus autocomplete="current-password" style="width:100%;height:40px;">
+      </div>
+      <button type="submit" class="btn btn-primary" style="width:100%;height:40px;">Masuk ke Dashboard</button>
+    </form>
+    <div class="muted" style="font-size:11.5px;margin-top:10px;text-align:center;">
+      Tidak ada registrasi publik. Akses User hanya melalui tautan undangan Email dari Admin.
+    </div>
+  </div>
+
+  <script>
+    function toggleTheme() {
+      var cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', cur);
+      localStorage.setItem('patchmon_theme', cur);
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,115 @@
+# Konfigurasi Server Patch & CVE Monitor (patchmon)
+version: 1
+
+server:
+  host: "127.0.0.1"          # JANGAN ubah ke 0.0.0.0 (akses privat via SSH tunnel)
+  port: 8080
+  session_ttl_hours: 12
+  login_rate_limit_per_min: 5
+
+database:
+  path: "/var/lib/patchmon/patchmon.db"
+  retention_days: 180        # Hapus snapshot detail > 180 hari (ringkasan tren tetap disimpan)
+
+scanner:
+  schedule_cron_hint: "02:30"   # Disinkronkan ke patchmon-scan.timer
+  enable_os_packages: true
+  enable_kernel_reboot: true
+  enable_runtimes: true
+  enable_docker: true           # Otomatis skip jika docker CLI tidak terpasang
+  project_scan_paths:
+    - "/srv"
+    - "/var/www"
+    - "/opt/apps"
+  max_scan_depth: 3
+  exclude_dirs:
+    - "node_modules"
+    - ".git"
+    - "__pycache__"
+    - "vendor"
+
+feeds:
+  cache_dir: "/var/cache/patchmon"
+  http_timeout_seconds: 30
+  proxy_url: null               # Opsional: "http://proxy.internal:3128"
+  refresh_interval_hours: 6
+  sources:
+    debian_tracker_url: "https://security-tracker.debian.org/tracker/data/json"
+    ubuntu_oval_base_url: "https://security-metadata.canonical.com/oval"
+    ubuntu_api_base_url: "https://ubuntu.com/security"
+    redhat_csaf_base_url: "https://access.redhat.com/security/data/csaf/v2/vex"
+    osv_api_base_url: "https://api.osv.dev/v1"
+    nvd_api_base_url: "https://services.nvd.nist.gov/rest/json/cves/2.0"
+    cisa_kev_url: "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
+    epss_api_url: "https://api.first.org/data/v1/epss"
+    endoflife_api_base_url: "https://endoflife.date/api/v1"
+  enable_nvd_enrichment: false
+  enable_kev_enrichment: true
+  enable_epss_enrichment: true
+
+# Alert & Notifikasi bersifat OPSIONAL (default: non-aktif)
+# Aktifkan hanya jika ingin menerima alert ke Telegram dan/atau Email SMTP
+alerts:
+  enabled: false
+
+  # Pengaturan waktu kirim & proteksi anti-spam
+  schedule:
+    timezone: "Asia/Jakarta"
+    delivery_mode: "daily_window"         # 'digest_per_scan' | 'daily_window' | 'weekly_only'
+    daily_send_time: "08:00"
+    weekdays_only: false
+    quiet_hours:
+      enabled: true
+      start: "22:00"
+      end: "07:00"
+      bypass_for_critical_kev: true
+
+  anti_spam:
+    consolidate_single_digest: true
+    max_items_per_message: 5
+    max_alerts_per_day_per_channel: 3
+    ignore_manual_scan_alerts: true
+    reboot_remind_interval_days: 7
+    eol_milestone_days: [90, 30, 7, 0]
+    muted_until: null
+
+  rules:
+    min_severity: "HIGH"                  # CRITICAL | HIGH | MEDIUM | LOW
+    alert_on_new_findings_only: true
+    alert_on_unpatched_high_or_kev: true
+    alert_on_patch_newly_released: true
+    reboot_overdue_days: 7
+
+  telegram:
+    enabled: false
+    chat_id: ""
+
+  email:
+    enabled: false
+    smtp_host: ""
+    smtp_port: 587
+    use_starttls: true
+    use_ssl: false
+    username: ""
+    from_address: ""
+    to_addresses: []
+
+reports:
+  weekly_email_enabled: false
+  weekly_day: "Mon"
+  weekly_time: "07:00"
+  weekly_attachment_format: "html"        # html | pdf | csv
+
+# Pengaturan Multi-Server Hub Mode (untuk memantau 10+ server dalam 1 dashboard)
+hub_mode:
+  enabled: false              # true pada server agent agar push otomatis setelah scan
+  role: "standalone"          # 'standalone' | 'hub' | 'agent'
+  hub_url: ""                 # Diisi pada agent: "https://10.8.0.1:8443" (IP VPN/internal Hub)
+  agent_id: ""                # ID unik server (default: hostname), token di secrets.env
+  verify_tls: true
+  ingest_host: ""             # Diisi pada Hub: IP VPN/internal untuk menerima laporan agent
+  ingest_port: 8443
+  ingest_tls_cert: ""         # Opsional path sertifikat TLS (.crt/.pem)
+  ingest_tls_key: ""          # Opsional path private key TLS (.key)
+  stale_hours: 36
+  send_raw_inventory: false   # Set true pada agent agar validasi CVE terpusat di Hub/PC Admin

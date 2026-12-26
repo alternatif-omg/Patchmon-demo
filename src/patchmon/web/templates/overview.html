@@ -1,0 +1,197 @@
+{% extends "base.html" %}
+{% from "partials/eco_icon.html" import eco_icon %}
+{% block title %}Ringkasan &amp; Temuan CVE — patchmon{% endblock %}
+{% block page_title %}Ringkasan{% endblock %}
+
+{% block topbar_controls %}
+  {% if servers %}
+  <div class="cdd align-right" style="min-width:215px;">
+    <button type="button" class="cdd-btn strong" onclick="toggleCdd(event, this)">
+      <span class="cdd-btn-left">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--teal-mid);flex-shrink:0;">
+          <rect x="2" y="4" width="20" height="6" rx="1.5"/>
+          <rect x="2" y="14" width="20" height="6" rx="1.5"/>
+        </svg>
+        <span class="cdd-label">
+          {% if vm.selected_server %}
+            {{ vm.selected_server.name }} ({{ vm.selected_server.os }})
+          {% else %}
+            Semua Server ({{ servers | length }})
+          {% endif %}
+        </span>
+      </span>
+      <svg class="cdd-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>
+    </button>
+    <div class="cdd-menu">
+      <button type="button" class="cdd-opt {% if vm.server_filter == 'all' %}selected{% endif %}"
+              data-href="/?server=all&tab={{ vm.tab }}&per_page={{ vm.per_page }}"
+              onclick="selectCddOption(event, this)">
+        <span>Semua Server ({{ servers | length }})</span>
+      </button>
+      {% for s in servers %}
+      <button type="button" class="cdd-opt {% if vm.server_filter == s.id %}selected{% endif %}"
+              data-href="/?server={{ s.id | urlencode }}&tab={{ vm.tab }}&per_page={{ vm.per_page }}"
+              onclick="selectCddOption(event, this)">
+        <span>{{ s.name }} ({{ s.os }})</span>
+      </button>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+
+  {% if is_admin %}
+  <div id="scan-progress-slot"
+       hx-get="/partials/scan-status"
+       hx-trigger="{% if scan_running %}every 2s{% else %}load{% endif %}"
+       hx-swap="innerHTML">
+    {% include "partials/scan_progress.html" %}
+  </div>
+  {% endif %}
+{% endblock %}
+
+{% block content %}
+{% if vm.selected_server %}
+<div class="filter-context-pill">
+  <span>Server: <strong>{{ vm.selected_server.name }}</strong> ({{ vm.selected_server.os }})</span>
+  <a href="/?server=all&tab={{ vm.tab }}&per_page={{ vm.per_page }}">&times; Semua Server</a>
+</div>
+{% endif %}
+
+{% if not servers %}
+<div class="card" style="text-align:center;padding:42px 24px;">
+  <h2 style="margin:0 0 8px;">Selamat Datang di patchmon</h2>
+  <p class="muted" style="max-width:520px;margin:0 auto 18px;">
+    Belum ada hasil scan tersimpan. Klik <strong>Scan Sekarang</strong> di kanan atas untuk memindai mesin ini, atau tambahkan server lain melalui menu <strong>Agent Server</strong>.
+  </p>
+  {% if is_admin %}<a href="/servers" class="btn btn-primary btn-sm">+ Tambah Server</a>{% endif %}
+</div>
+{% else %}
+
+  <div class="kpi-grid">
+    <a href="/?server={{ vm.server_filter | urlencode }}&tab=unpatched&per_page={{ vm.per_page }}" class="kpi-card kpi-danger">
+      <div class="kpi-top">
+        <span class="kpi-label">CVE Belum Ada Patch</span>
+        <span class="kpi-tag focus">Prioritas #1</span>
+      </div>
+      <div class="kpi-num">{{ vm.stats.unpatched_total }}</div>
+      <div class="kpi-sub-pills">
+        {% if vm.stats.unpatched_crit > 0 %}<span class="badge b-crit">{{ vm.stats.unpatched_crit }} CRITICAL</span>{% endif %}
+        {% if vm.stats.unpatched_high > 0 %}<span class="badge b-high">{{ vm.stats.unpatched_high }} HIGH</span>{% endif %}
+        {% if vm.stats.unpatched_total == 0 %}<span class="badge b-ok">0 Tanpa Patch</span>{% endif %}
+      </div>
+    </a>
+
+    <a href="/?server={{ vm.server_filter | urlencode }}&tab=patched&per_page={{ vm.per_page }}" class="kpi-card kpi-teal">
+      <div class="kpi-top">
+        <span class="kpi-label">CVE Sudah Ada Patch</span>
+        <span class="kpi-tag lime">Siap Update</span>
+      </div>
+      <div class="kpi-num">{{ vm.stats.patched_total }}</div>
+      <div class="kpi-sub-pills">
+        {% if vm.stats.patched_high_crit > 0 %}<span class="badge b-high">{{ vm.stats.patched_high_crit }} CRITICAL/HIGH</span>{% endif %}
+        {% if vm.stats.patched_med_low > 0 %}<span class="badge b-med">{{ vm.stats.patched_med_low }} MEDIUM/LOW</span>{% endif %}
+        {% if vm.stats.patched_total == 0 %}<span class="badge b-ok">Semua patch terpasang</span>{% endif %}
+      </div>
+    </a>
+
+    <a href="/servers" class="kpi-card kpi-emerald">
+      <div class="kpi-top">
+        <span class="kpi-label">Status Server &amp; EOL</span>
+        <span class="kpi-tag emerald">{% if vm.selected_server %}{{ vm.selected_server.os }}{% else %}Semua Server{% endif %}</span>
+      </div>
+      <div class="kpi-num">
+        {% if vm.selected_server %}
+          {% if vm.selected_server.status == 'online' %}Online{% elif vm.selected_server.status == 'offline' %}Offline{% else %}Menunggu{% endif %}
+        {% else %}
+          {{ vm.stats.servers_online }} / {{ vm.stats.servers_total }} Online
+        {% endif %}
+      </div>
+      <div class="kpi-sub-pills">
+        {% if vm.stats.reboot_count > 0 %}<span class="badge b-high">{{ vm.stats.reboot_count }} Perlu Restart</span>{% else %}<span class="badge b-ok">Tidak Perlu Restart</span>{% endif %}
+        {% if vm.stats.eol_count > 0 %}<span class="badge b-crit">{{ vm.stats.eol_count }} Komponen EOL</span>{% else %}<span class="badge b-ok">0 EOL</span>{% endif %}
+      </div>
+    </a>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <div class="seg-tabs" role="tablist">
+        <a href="/?server={{ vm.server_filter | urlencode }}&tab=unpatched&per_page={{ vm.per_page }}" class="seg-tab {% if vm.tab == 'unpatched' %}active{% endif %}">
+          Belum Ada Patch
+          <span class="nav-pill {% if vm.stats.unpatched_total > 0 %}danger{% endif %}">{{ vm.stats.unpatched_total }}</span>
+        </a>
+        <a href="/?server={{ vm.server_filter | urlencode }}&tab=patched&per_page={{ vm.per_page }}" class="seg-tab {% if vm.tab == 'patched' %}active{% endif %}">
+          Sudah Ada Patch
+          <span class="nav-pill">{{ vm.stats.patched_total }}</span>
+        </a>
+        <a href="/?server={{ vm.server_filter | urlencode }}&tab=latest&per_page={{ vm.per_page }}" class="seg-tab {% if vm.tab == 'latest' %}active{% endif %}">
+          Sudah Paling Baru
+          <span class="nav-pill ok">{{ vm.stats.latest_total }}</span>
+        </a>
+      </div>
+      {% if vm.tab != 'latest' %}
+      <button type="button" class="btn btn-sm" style="margin-left:auto" onclick="var el=document.getElementById('ov-ai-prompt'); copyText(el ? el.value : '', this);">Salin Prompt AI</button>
+      {% endif %}
+    </div>
+
+    <form id="overview-filter-form" class="filter-bar" method="get" action="/"
+          hx-get="/"
+          hx-target="#overview-table-container"
+          hx-trigger="submit, change, keyup delay:280ms from:#ov-q"
+          hx-push-url="true">
+      <input type="hidden" name="server" value="{{ vm.server_filter }}">
+      <input type="hidden" name="tab" value="{{ vm.tab }}">
+      <input type="hidden" name="per_page" value="{{ vm.per_page }}">
+
+      <input id="ov-q" class="input" type="text" name="q" value="{{ filters.q }}"
+             placeholder="Cari aplikasi, paket, CVE, atau server..." style="flex:1;min-width:210px;">
+
+      {% if vm.tab != 'latest' %}
+      <div class="cdd" style="min-width:160px;">
+        <input type="hidden" name="severity" value="{{ filters.severity }}">
+        <button type="button" class="cdd-btn subtle" onclick="toggleCdd(event, this)">
+          <span class="cdd-btn-left"><span class="cdd-label">{% if filters.severity %}Ada {{ filters.severity }}{% else %}Semua Severity{% endif %}</span></span>
+          <svg class="cdd-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+        <div class="cdd-menu">
+          {% for val, lbl in [('', 'Semua Severity'), ('CRITICAL', 'Ada CRITICAL (9.0–10.0)'), ('HIGH', 'Ada HIGH (7.0–8.9)'), ('MEDIUM', 'Ada MEDIUM (4.0–6.9)'), ('LOW', 'Ada LOW (0.1–3.9)')] %}
+          <button type="button" class="cdd-opt {% if filters.severity == val %}selected{% endif %}" data-value="{{ val }}" data-label="{% if val %}Ada {{ val }}{% else %}Semua Severity{% endif %}" onclick="selectCddOption(event, this)">
+            <span>{{ lbl }}</span>
+          </button>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+
+      <div class="cdd" style="min-width:170px;">
+        <input type="hidden" name="layer" value="{{ filters.layer }}">
+        <button type="button" class="cdd-btn subtle" onclick="toggleCdd(event, this)">
+          <span class="cdd-btn-left"><span class="cdd-label">{% if filters.layer == 'apps' %}Aplikasi{% elif filters.layer == 'proxy' %}Proxy / LB{% elif filters.layer == 'os' %}Sistem OS &amp; Kernel{% else %}Semua Kategori{% endif %}</span></span>
+          <svg class="cdd-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+        <div class="cdd-menu">
+          {% for val, lbl in [('', 'Semua Kategori'), ('apps', 'Aplikasi'), ('proxy', 'Proxy / LB'), ('os', 'Sistem OS & Kernel')] %}
+          <button type="button" class="cdd-opt {% if filters.layer == val %}selected{% endif %}" data-value="{{ val }}" data-label="{{ lbl }}" onclick="selectCddOption(event, this)">
+            <span>{{ lbl }}</span>
+          </button>
+          {% endfor %}
+        </div>
+      </div>
+
+      {% if vm.tab != 'latest' %}
+      <input type="hidden" id="ov-exploited-input" name="exploited" value="{% if filters.exploited %}1{% endif %}">
+      <button type="button" class="toggle-pill-btn {% if filters.exploited %}active{% endif %}"
+              title="Filter paket yang memiliki CVE terbukti dieksploitasi aktif (CISA KEV)"
+              onclick="var inp=document.getElementById('ov-exploited-input'); var active=this.classList.toggle('active'); inp.value=active?'1':''; inp.dispatchEvent(new Event('change',{bubbles:true}));">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+        <span>Exploited</span>
+      </button>
+      {% endif %}
+    </form>
+
+    <div id="overview-table-container">
+      {% include "partials/finding_table.html" %}
+    </div>
+  </div>
+{% endif %}
+{% endblock %}

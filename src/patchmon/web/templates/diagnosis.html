@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-header"><div><h1>Diagnosis</h1><p>Ringkasan cakupan scan, temuan, dan kesehatan sumber data.</p></div></div>
+<section class="card">
+  <h2>Kesehatan feed</h2>
+  <p>Status: <strong>{% if diagnosis.feed_health.total == 0 %}Belum ada data{% elif diagnosis.feed_health.healthy %}Sehat{% else %}Perlu perhatian{% endif %}</strong> · {{ diagnosis.feed_health.ok_count }}/{{ diagnosis.feed_health.total }} feed sehat · {{ diagnosis.feed_health.stale_count }} feed stale</p>
+  {% if diagnosis.feed_health.feeds %}<div class="table-wrap"><table><thead><tr><th>Feed</th><th>Status</th><th>Kesegaran</th><th>Terakhir disinkronkan</th><th>Records</th><th>Error</th></tr></thead><tbody>
+  {% for feed in diagnosis.feed_health.feeds %}<tr><td>{{ feed.feed_name }}</td><td>{{ feed.last_status }}</td><td>{% if feed.stale %}Stale{% else %}Baru{% endif %}</td><td>{{ feed.last_synced_at or '—' }}</td><td>{{ feed.records_count }}</td><td>{{ feed.error_message or '—' }}</td></tr>{% endfor %}
+  </tbody></table></div>{% else %}<p>Belum ada status feed.</p>{% endif %}
+</section>
+<section class="card"><h2>Cakupan scan per server</h2>
+  {% if diagnosis.servers %}<div class="table-wrap"><table><thead><tr><th>Server</th><th>Status</th><th>Terakhir scan</th><th>Paket</th><th>Temuan</th><th>CVEs belum ditambal</th><th>OVAL investigasi</th><th>Advisori non-CVE</th></tr></thead><tbody>
+  {% for server in diagnosis.servers %}<tr><td>{{ server.name }}</td><td>{{ server.status }}</td><td>{{ server.last_scan }}</td><td>{{ server.package_count }}</td><td>{{ server.finding_count }}</td><td>{{ server.confirmed_unpatched_count }}</td><td>{{ server.under_investigation_count }}</td><td>{{ server.advisory_count }}</td></tr>{% endfor %}
+  </tbody></table></div>{% else %}<p>Belum ada server dengan data scan.</p>{% endif %}
+</section>
+<section class="card"><h2>Temuan bermasalah</h2>
+  <h3>CVEs belum ditambal (bukan status under-investigation)</h3>
+  {% if diagnosis.confirmed_unpatched %}<ul>{% for f in diagnosis.confirmed_unpatched %}<li><strong>{{ f.vuln_id }}</strong> · {{ f.server_name }} · {{ f.package_name }} ({{ f.patch_status }})</li>{% endfor %}</ul>{% else %}<p>Tidak ada temuan CVE belum ditambal yang terkonfirmasi.</p>{% endif %}
+  <h3>Perlu verifikasi — status vendor belum memastikan dampak</h3>
+  {% if diagnosis.under_investigation %}<ul>{% for f in diagnosis.under_investigation %}<li><strong>{{ f.vuln_id }}</strong> · {{ f.server_name }} · {{ f.package_name }} · {{ f.data_source }}</li>{% endfor %}</ul>{% else %}<p>Tidak ada temuan CVE yang memerlukan verifikasi tambahan.</p>{% endif %}
+  <h3>Vendor menunda atau mengecualikan CVE (tidak dihitung belum ditambal)</h3>
+  {% if diagnosis.vendor_deferred %}<ul>{% for f in diagnosis.vendor_deferred %}<li><strong>{{ f.vuln_id }}</strong> · {{ f.server_name }} · {{ f.package_name }} · {{ f.vendor_status_note or f.patch_status }}</li>{% endfor %}</ul>{% else %}<p>Tidak ada CVE yang dikecualikan atau ditunda vendor.</p>{% endif %}
+  <h3>Advisori non-CVE</h3>
+  {% if diagnosis.advisories %}<ul>{% for f in diagnosis.advisories %}<li><strong>{{ f.vuln_id }}</strong> · {{ f.server_name }} · {{ f.package_name }} · {{ f.patch_status }}</li>{% endfor %}</ul>{% else %}<p>Tidak ada advisori non-CVE.</p>{% endif %}
+</section>
+{% endblock %}

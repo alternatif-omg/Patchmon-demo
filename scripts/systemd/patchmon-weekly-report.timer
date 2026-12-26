@@ -1,0 +1,10 @@
+[Unit]
+Description=Send Weekly Patch & CVE Monitor Email Report (Optional)
+
+[Timer]
+OnCalendar=Mon *-*-* 07:00:00
+Persistent=true
+Unit=patchmon-weekly-report.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+{% from "partials/eco_icon.html" import eco_icon %}
+{% block title %}Agent Server — patchmon{% endblock %}
+{% block page_title %}Agent Server{% endblock %}
+{% block content %}
+<div class="card" style="padding:15px 18px;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;">
+  <div>
+    <strong>Koneksi Aman Berbasis Agent ID &amp; Token (1 Server = 1 Agent)</strong>
+    <div class="muted" style="font-size:12.5px;margin-top:2px;">
+      OS, kernel, aplikasi, container, dan database dideteksi otomatis saat agent terhubung.
+    </div>
+  </div>
+  <button type="button" class="btn btn-primary btn-sm" onclick="var el=document.getElementById('add-agent-card'); el.style.display = el.style.display === 'none' ? 'block' : 'none';">+ Tambah Server</button>
+</div>
+
+<div id="add-agent-card" class="card" style="display:none;">
+  <div class="card-head">
+    <div>
+      <h2 class="card-title">Daftarkan Server Baru (Auto-Detect)</h2>
+      <p class="card-sub">Tidak perlu mengisi OS atau kategori manual.</p>
+    </div>
+  </div>
+  <form method="post" action="/servers/agents">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="action" value="create">
+    <div class="form-grid" style="margin-bottom:14px;">
+      <div class="field">
+        <label>Alamat Ingest Hub (Port Ingest, mis. :8443)</label>
+        <input class="input" type="text" name="hub_ingest_url" required value="{{ saved_hub_url or hub_ingest_url_hint }}" placeholder="https://10.8.0.1:8443">
+      </div>
+      <div class="field">
+        <label>Agent ID (Otomatis, Bisa Disesuaikan)</label>
+        <input class="input mono" type="text" name="agent_id" value="{{ suggested_agent_id }}" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{1,63}" required>
+      </div>
+      <div class="field">
+        <label>Label Server (Opsional)</label>
+        <input class="input" type="text" name="display_name" placeholder="Kosongkan untuk auto-detect hostname">
+      </div>
+    </div>
+    <button type="submit" class="btn btn-primary btn-sm">Buat Agent ID &amp; Token Aman</button>
+  </form>
+</div>
+
+{% if created_agent %}
+<div class="card" style="border-color:var(--ok-border);background:var(--ok-bg);">
+  <div class="card-head" style="margin-bottom:10px;">
+    <div>
+      <h2 class="card-title" style="color:var(--ok);">Agent <span class="mono">{{ created_agent.agent_id or 'auto-detect' }}</span> Siap Dihubungkan</h2>
+      <p class="card-sub" style="color:var(--text-secondary);">Token 256-bit di bawah hanya ditampilkan <strong>sementara (&plusmn;5 menit)</strong> di sesi ini. Jalankan perintah berikut di server target:</p>
+    </div>
+    <span class="badge b-ok">Menunggu koneksi pertama</span>
+  </div>
+  <div>
+    <div class="muted" style="font-size:11.5px;font-weight:700;margin-bottom:4px;">Docker Read-Only + Watchtower Auto-Update (Terkunci Khusus patchmon-agent):</div>
+    <div class="cmd-box">
+      <span>{{ docker_agent_cmd }}</span>
+      <button type="button" class="btn btn-primary btn-sm" onclick='copyText({{ docker_agent_cmd | tojson }}, this)'>Salin Docker</button>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<div class="card">
+  <div class="card-head">
+    <div>
+      <h2 class="card-title">Server Terdaftar ({{ servers | length }})</h2>
+      <p class="card-sub">Daftar agent per server. Untuk melihat peta aplikasi lintas-server buka menu <strong>Peta Aplikasi</strong>.</p>
+    </div>
+  </div>
+
+  {% if servers %}
+  <div style="display:flex;flex-direction:column;gap:12px;">
+    {% for s in servers %}
+    <div style="border:1px solid var(--border);border-radius:12px;padding:15px 16px;background:var(--bg-subtle);">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;">
+        <div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            {{ eco_icon(s.os, 22) }}
+            <strong style="font-size:15px;">{{ s.name }}</strong>
+            {% if s.status == 'online' %}
+              <span class="badge b-ok">Online</span>
+            {% elif s.status == 'offline' %}
+              <span class="badge b-crit">Offline</span>
+            {% elif s.status == 'stale' %}
+              <span class="badge b-high">Terlambat Lapor</span>
+            {% else %}
+              <span class="badge b-high">Menunggu Agent</span>
+            {% endif %}
+            {% if s.unpatched_count > 0 %}<span class="badge b-unpatched">{{ s.unpatched_count }} Belum Ada Patch</span>{% elif s.has_snapshot %}<span class="badge b-ok">0 Tanpa Patch</span>{% endif %}
+            {% if s.patched_count > 0 %}<span class="badge b-med">{{ s.patched_count }} Siap Update</span>{% endif %}
+            {% if s.reboot_required %}<span class="badge b-high">Perlu Restart ({{ s.reboot_days_pending }}h)</span>{% endif %}
+            {% if s.eol_count > 0 %}<span class="badge b-crit">{{ s.eol_count }} EOL{% set eol_names = s.eol_records | selectattr('is_eol') | map(attribute='display_name') | list %}{% if eol_names %}: {{ eol_names[:2] | join(', ') }}{% endif %}</span>{% endif %}
+          </div>
+          <div class="muted" style="font-size:12.5px;margin-top:5px;">
+            Agent ID: <span class="mono">{{ s.agent_id }}</span> &middot; {{ s.os }} &middot; Kernel <span class="mono">{{ s.kernel }}</span> &middot; {{ s.layers.apps | length }} Aplikasi &middot; {{ s.layers.databases | length }} Database &middot; Lapor: {{ s.last_scan }}{% if s.agent_version %} &middot; <span class="mono">v{{ s.agent_version }}</span>{% endif %}
+          </div>
+          {% if s.pending_action or s.needs_agent_upgrade %}
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:5px;">
+            {% if s.pending_action %}<span class="badge b-med">Antrean Hub: {{ s.pending_action }}</span>{% endif %}
+            {% if s.needs_agent_upgrade %}<span class="badge b-high">Agent v{{ s.agent_version }} &rarr; Hub v{{ app_version }}</span>{% endif %}
+          </div>
+          {% endif %}
+          {% if s.last_push_status == 'error' %}
+          <div style="font-size:12px;color:var(--crit);margin-top:4px;">Push terakhir gagal: {{ s.last_push_error or 'tidak diketahui' }}</div>
+          {% endif %}
+        </div>
+
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          {% if not s.is_hub_self and s.status == 'online' %}
+          <form method="post" action="/servers/agents" style="margin:0;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="action" value="scan">
+            <input type="hidden" name="agent_id" value="{{ s.agent_id }}">
+            <button type="submit" class="btn btn-sm">Scan Remote</button>
+          </form>
+          {% endif %}
+          {% if s.needs_agent_upgrade %}
+          <button type="button" class="btn btn-sm"
+                  title="Salin perintah update image Docker agent ke v{{ app_version }}"
+                  onclick='copyText({{ ("docker pull ghcr.io/alternatif-omg/patchmon-demo:" ~ app_version ~ " && docker rm -f patchmon-agent # lalu jalankan ulang docker run dengan token agent") | tojson }}, this)'>Salin Update Docker</button>
+          {% endif %}
+          {% if not s.is_hub_self and s.status != 'online' %}
+          <form method="post" action="/servers/agents" style="margin:0;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="action" value="rotate">
+            <input type="hidden" name="agent_id" value="{{ s.agent_id }}">
+            <button type="submit" class="btn btn-sm">Buat Ulang Token</button>
+          </form>
+          {% endif %}
+          {% if not s.is_hub_self %}
+          <form method="post" action="/servers/agents" onsubmit="return confirm('Logout dan putuskan koneksi agent {{ s.name }}?');" style="margin:0;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="action" value="delete">
+            <input type="hidden" name="agent_id" value="{{ s.agent_id }}">
+            <button type="submit" class="btn btn-sm btn-danger-outline">Logout</button>
+          </form>
+          {% endif %}
+        </div>
+      </div>
+
+      {% if s.eol_records %}
+      <details style="margin-top:10px;">
+        <summary class="muted" style="cursor:pointer;font-size:12.5px;">Lihat rincian {{ s.eol_count }} komponen EOL</summary>
+        <ul style="margin:8px 0 0 18px;font-size:12.5px;">
+          {% for e in s.eol_records if e.is_eol %}
+          <li><strong>{{ e.display_name }}</strong> · versi <span class="mono">{{ e.installed_version }}</span> · EOL {{ e.eol_date or '-' }}</li>
+          {% endfor %}
+        </ul>
+      </details>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div style="text-align:center;padding:28px 16px;">
+    <p class="muted" style="margin:0 0 12px;">Belum ada server terdaftar.</p>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

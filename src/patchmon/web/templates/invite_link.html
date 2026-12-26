@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Undangan User — patchmon{% endblock %}
+{% block page_title %}Undangan User{% endblock %}
+{% block content %}
+<div class="card" style="max-width:620px;">
+  <div class="card-head">
+    <div>
+      <h2 class="card-title">Undangan Berhasil Dibuat</h2>
+      <p class="card-sub">Email ke <strong class="mono">{{ email }}</strong> belum terkirim karena SMTP belum terkonfigurasi. Salin tautan sekali pakai berikut dan kirimkan lewat jalur privat.</p>
+    </div>
+  </div>
+  {% if smtp_error %}<div class="status-banner warn" style="margin-bottom:12px;padding:10px 12px;font-size:12.5px;">{{ smtp_error }}</div>{% endif %}
+  <div class="cmd-box"><span>{{ invite_url }}</span><button type="button" class="btn btn-primary btn-sm" onclick='copyText({{ invite_url | tojson }}, this)'>Salin</button></div>
+  <div class="muted" style="font-size:12px;margin-top:10px;">Tautan berlaku 24 jam dan hanya dapat dipakai satu kali.</div>
+  <div style="margin-top:14px;"><a href="/settings" class="btn btn-sm">Kembali ke Pengaturan</a></div>
+</div>
+{% endblock %}

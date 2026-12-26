@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="id">
+<head><meta charset="UTF-8"><title>Laporan Mingguan patchmon</title></head>
+<body style="margin:0;padding:16px;background:#f4f7f6;font-family:Segoe UI,Arial,sans-serif;color:#0d2b2f;line-height:1.5;">
+  <div style="max-width:720px;margin:0 auto;background:#ffffff;border:1px solid #d5e2df;border-radius:12px;overflow:hidden;">
+    <div style="background:#0b4f55;color:#ffffff;padding:18px 22px;">
+      <div style="font-size:12px;opacity:0.85;margin-bottom:4px;">[patchmon] Laporan Eksekutif Mingguan (Sinkron dengan Dashboard)</div>
+      <div style="font-size:19px;font-weight:700;">Ringkasan Keamanan &amp; Patch Server Kantor</div>
+      <div style="font-size:12.5px;opacity:0.92;margin-top:4px;">Tanggal laporan: {{ fleet.report_date }} &middot; {{ st.servers_online }}/{{ st.servers_total }} server aktif terpantau</div>
+    </div>
+
+    <!-- Angka Ringkasan Utama (Sama persis dengan KPI Dashboard) -->
+    <div style="padding:16px 22px;background:#f7fbfa;border-bottom:1px solid #e2ece9;">
+      <table style="width:100%;border-collapse:separate;border-spacing:8px 0;font-size:12.5px;">
+        <tr>
+          <td style="width:25%;background:#ffffff;border:1px solid #dce7e4;border-radius:8px;padding:10px 12px;">
+            <div style="color:#5a7478;font-size:11px;font-weight:600;text-transform:uppercase;">Belum Ada Patch</div>
+            <div style="font-size:20px;font-weight:700;color:#b42318;margin-top:2px;">{{ st.unpatched_total }} CVE</div>
+            <div style="color:#5a7478;font-size:11px;">{{ st.unpatched_crit }} Critical &middot; {{ st.unpatched_high }} High</div>
+          </td>
+          <td style="width:25%;background:#ffffff;border:1px solid #dce7e4;border-radius:8px;padding:10px 12px;">
+            <div style="color:#5a7478;font-size:11px;font-weight:600;text-transform:uppercase;">Siap Di-update</div>
+            <div style="font-size:20px;font-weight:700;color:#0b4f55;margin-top:2px;">{{ st.patched_total }} CVE</div>
+            <div style="color:#5a7478;font-size:11px;">Sudah tersedia patch resmi</div>
+          </td>
+          <td style="width:25%;background:#ffffff;border:1px solid #dce7e4;border-radius:8px;padding:10px 12px;">
+            <div style="color:#5a7478;font-size:11px;font-weight:600;text-transform:uppercase;">Komponen EOL</div>
+            <div style="font-size:20px;font-weight:700;color:#b45309;margin-top:2px;">{{ st.eol_count }}</div>
+            <div style="color:#5a7478;font-size:11px;">Versi habis masa dukungan</div>
+          </td>
+          <td style="width:25%;background:#ffffff;border:1px solid #dce7e4;border-radius:8px;padding:10px 12px;">
+            <div style="color:#5a7478;font-size:11px;font-weight:600;text-transform:uppercase;">Status Server</div>
+            <div style="font-size:20px;font-weight:700;color:#0d2b2f;margin-top:2px;">{{ st.servers_online }}/{{ st.servers_total }}</div>
+            <div style="color:#5a7478;font-size:11px;">{{ st.reboot_count }} server perlu reboot</div>
+          </td>
+        </tr>
+      </table>
+    </div>
+
+    <div style="padding:18px 22px;">
+      <!-- Status Setiap Server -->
+      <h3 style="margin:0 0 8px;font-size:14px;color:#0b4f55;">1. Kondisi Server Saat Ini</h3>
+      <table style="width:100%;border-collapse:collapse;font-size:12.5px;margin-bottom:18px;">
+        <thead>
+          <tr style="text-align:left;color:#5a7478;font-size:11px;border-bottom:2px solid #e2ece9;">
+            <th style="padding:6px 8px;">Nama Server</th>
+            <th style="padding:6px 8px;">Sistem Operasi</th>
+            <th style="padding:6px 8px;">Status</th>
+            <th style="padding:6px 8px;">Status Reboot</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for s in fleet.servers %}
+          <tr style="border-bottom:1px solid #edf3f1;">
+            <td style="padding:7px 8px;"><strong>{{ s.name }}</strong></td>
+            <td style="padding:7px 8px;color:#475569;">{{ s.os }}</td>
+            <td style="padding:7px 8px;">
+              <span style="display:inline-block;padding:2px 8px;border-radius:99px;font-size:11px;font-weight:700;background:{% if s.status == 'online' %}#dcfce7;color:#166534{% else %}#fee2e2;color:#b91c1c{% endif %};">{{ s.status|upper }}</span>
+            </td>
+            <td style="padding:7px 8px;">{% if s.reboot_required %}<strong style="color:#b45309;">Perlu reboot ({{ s.reboot_days_pending }} hari)</strong>{% else %}<span style="color:#166534;">Normal</span>{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+
+      <!-- Bagian Unpatched + Mitigasi (Bahasa Awam) -->
+      <h3 style="margin:0 0 6px;font-size:14px;color:#b42318;">2. Butuh Perhatian Segera (Belum Ada Patch Resmi &amp; Langkah Mitigasi)</h3>
+      <p style="margin:0 0 10px;font-size:12px;color:#5a7478;">Daftar ini hanya memuat kerentanan aktif pada layanan yang benar-benar terpasang, lengkap dengan saran mitigasi sementara.</p>
+      {% if fleet.unpatched_rows %}
+      <table style="width:100%;border-collapse:collapse;font-size:12.5px;margin-bottom:18px;">
+        <thead>
+          <tr style="text-align:left;color:#5a7478;font-size:11px;border-bottom:2px solid #e2ece9;">
+            <th style="padding:6px 8px;">Aplikasi &amp; Server</th>
+            <th style="padding:6px 8px;">Komponen &amp; Risiko</th>
+            <th style="padding:6px 8px;">Saran Mitigasi Untuk Tim</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in fleet.unpatched_rows[:12] %}
+          <tr style="border-bottom:1px solid #edf3f1;">
+            <td style="padding:8px;vertical-align:top;">
+              <strong>{{ r.app_name }}</strong>
+              <div style="font-size:11px;color:#5a7478;">{{ r.servers | join(', ') }}</div>
+            </td>
+            <td style="padding:8px;vertical-align:top;">
+              <code style="font-size:12px;color:#0b4f55;">{{ r.package }}</code>
+              <div style="margin-top:3px;font-size:11.5px;">
+                <strong>{{ r.cve_count }} CVE</strong> (CVSS {{ "%.1f"|format(r.max_cvss) }})
+                {% if r.is_exploited %}<span style="display:inline-block;padding:1px 6px;border-radius:4px;background:#fde8e8;color:#b42318;font-weight:700;font-size:10.5px;">CISA KEV</span>{% endif %}
+                {% if r.has_poc %}<span style="display:inline-block;padding:1px 6px;border-radius:4px;background:#fef3c7;color:#b45309;font-weight:700;font-size:10.5px;">PoC Publik</span>{% endif %}
+              </div>
+            </td>
+            <td style="padding:8px;vertical-align:top;">
+              <div style="background:#f8faf9;border:1px solid #dce7e4;border-radius:6px;padding:6px 8px;font-size:11.5px;color:#0d2b2f;">{{ r.action }}</div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <div style="padding:10px 12px;border-radius:8px;background:#dcfce7;color:#166534;font-size:12.5px;margin-bottom:18px;">Tidak ada kerentanan aktif kategori Belum Ada Patch yang berdampak saat ini.</div>
+      {% endif %}
+
+      <!-- Bagian Siap Di-update -->
+      <h3 style="margin:0 0 6px;font-size:14px;color:#0b4f55;">3. Siap Di-update (Sudah Tersedia Perbaikan Resmi)</h3>
+      {% if fleet.patched_rows %}
+      <table style="width:100%;border-collapse:collapse;font-size:12.5px;margin-bottom:18px;">
+        <thead>
+          <tr style="text-align:left;color:#5a7478;font-size:11px;border-bottom:2px solid #e2ece9;">
+            <th style="padding:6px 8px;">Aplikasi &amp; Server</th>
+            <th style="padding:6px 8px;">Komponen &amp; Jumlah CVE</th>
+            <th style="padding:6px 8px;">Langkah / Perintah Update</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in fleet.patched_rows[:12] %}
+          <tr style="border-bottom:1px solid #edf3f1;">
+            <td style="padding:8px;vertical-align:top;">
+              <strong>{{ r.app_name }}</strong>
+              {% if r.lb_text %}<div style="font-size:11px;color:#0369a1;font-weight:600;">{{ r.lb_text }}</div>{% endif %}
+              <div style="font-size:11px;color:#5a7478;">{{ r.servers | join(', ') }}</div>
+            </td>
+            <td style="padding:8px;vertical-align:top;">
+              <code style="font-size:12px;color:#0b4f55;">{{ r.package }}</code>
+              <div style="margin-top:3px;font-size:11.5px;"><strong>{{ r.cve_count }} CVE</strong> ({{ r.crit }} Crit &middot; {{ r.high }} High)</div>
+            </td>
+            <td style="padding:8px;vertical-align:top;">
+              <code style="display:block;background:#f4f8f7;border:1px solid #dce7e4;border-radius:6px;padding:6px 8px;font-size:11.5px;color:#0b4f55;word-break:break-word;">{{ r.action }}</code>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <div style="padding:10px 12px;border-radius:8px;background:#f7fbfa;border:1px solid #dce7e4;color:#475569;font-size:12.5px;margin-bottom:18px;">Seluruh paket dengan patch resmi sudah diperbarui.</div>
+      {% endif %}
+
+      <!-- Bagian EOL -->
+      {% if fleet.eol_alerts %}
+      <h3 style="margin:0 0 6px;font-size:14px;color:#b45309;">4. Peringatan Komponen Habis Masa Dukungan (EOL)</h3>
+      <table style="width:100%;border-collapse:collapse;font-size:12.5px;margin-bottom:16px;">
+        <tbody>
+          {% for e in fleet.eol_alerts %}
+          <tr style="border-bottom:1px solid #edf3f1;">
+            <td style="padding:7px 8px;"><strong>{{ e.display_name }}</strong> ({{ e.installed_version }}) &middot; <em>{{ e.app_name }}</em></td>
+            <td style="padding:7px 8px;color:#b45309;">EOL sejak {{ e.eol_date or '-' }}</td>
+            <td style="padding:7px 8px;color:#475569;">{{ e.remediation_cmd }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% endif %}
+
+      <p style="margin:14px 0 0;font-size:12px;color:#5a7478;">
+        Lampiran PDF ringkasan juga disertakan dalam email ini (langsung dapat dibuka di Gmail Preview). Untuk analisis rinci, buka Dashboard PatchMon melalui VPN internal atau SSH tunnel (<code style="color:#0b4f55;">patchmon</code>).
+      </p>
+    </div>
+  </div>
+</body>
+</html>

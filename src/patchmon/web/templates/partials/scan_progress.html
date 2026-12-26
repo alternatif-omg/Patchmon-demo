@@ -1,0 +1,18 @@
+{% if running %}
+<div style="display:inline-flex;align-items:center;gap:8px;font-size:12.5px;height:36px;padding:0 12px;border-radius:10px;background:var(--high-bg);border:1px solid var(--high-border);color:var(--high);"
+     hx-get="/partials/scan-status" hx-trigger="every 2s" hx-target="#scan-progress-slot" hx-swap="innerHTML">
+  <span style="font-weight:700;">Memindai {{ progress.percent | default(10) }}%</span>
+  <span style="font-size:12px;">{{ progress.message | default('Sedang berjalan...') }}</span>
+</div>
+{% else %}
+<form hx-post="/partials/scan-trigger" hx-target="#scan-progress-slot" hx-swap="innerHTML" style="margin:0;">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <button type="submit" class="btn btn-primary">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+      <polyline points="23 4 23 10 17 10"/>
+      <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+    </svg>
+    <span>Scan Sekarang</span>
+  </button>
+</form>
+{% endif %}

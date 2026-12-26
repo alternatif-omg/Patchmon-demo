@@ -1,0 +1,324 @@
+{% from "partials/eco_icon.html" import eco_icon %}
+{% if pkg %}
+<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;">
+  <div class="pkg-cell" style="align-items:flex-start;">
+    {{ eco_icon(pkg.source_pkg ~ ' ' ~ pkg.ecosystem, 34) }}
+    <div>
+      <div class="mono" style="font-size:18px;font-weight:700;">{{ pkg.source_pkg }}</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px;align-items:center;">
+        {% for sev_name in ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'] %}
+          {% if pkg.severity_counts[sev_name] > 0 %}
+          <span class="sev-pill {{ sev_name }}">{{ pkg.severity_counts[sev_name] }} {{ sev_name.title() }}</span>
+          {% endif %}
+        {% endfor %}
+        {% if pkg.is_exploited %}<span class="badge b-exploited">Exploited</span>{% endif %}
+        {% if pkg.has_poc %}<span class="badge b-poc" title="PoC publik tersedia di PoC-in-GitHub / Exploit-DB">PoC Publik</span>{% endif %}
+        {% if pkg.is_eol %}<span class="badge b-eol">Tidak Ada Pembaruan (EOL)</span>{% endif %}
+        <span class="group-tag">{{ pkg.app_name }}</span>
+        {% if pkg.lb_info %}<span class="lb-prog">{{ pkg.lb_info.label }} &middot; {{ pkg.lb_info.done }}/{{ pkg.lb_info.total }}</span>{% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="actions">
+    <button type="button" class="btn btn-sm" onclick='copyText({{ pkg.ai_prompt | tojson }}, this)'>Salin Prompt AI</button>
+    <button type="button" class="btn btn-sm" onclick="closeDrawer()">Tutup &times;</button>
+  </div>
+</div>
+
+<div class="plain-box">
+  <div class="drawer-section-title">Ringkasan Penilaian</div>
+  <div>{{ pkg.dynamic_reason }}</div>
+</div>
+
+{% if pkg.is_eol %}
+<div>
+  <div class="drawer-section-title">Status Dukungan (EOL)</div>
+  <div class="action-box eol">
+    Paket atau cabang rilis ini berstatus <strong>Tidak Ada Pembaruan (EOL)</strong> dan tidak lagi menerima perbaikan keamanan resmi dari vendor. Rencanakan migrasi ke versi yang masih didukung.
+  </div>
+</div>
+{% elif pkg.tab != 'unpatched' and (pkg.remediation_update or pkg.remediation_restart) %}
+<div>
+  <div class="drawer-section-title">Perintah Perbaikan &amp; Restart / Reboot</div>
+  <div class="action-box patched">
+    <div>Patch resmi tersedia. Salin perintah di bawah untuk dijalankan di server target (patchmon bersifat read-only):</div>
+    {% if pkg.remediation_update %}
+    <div class="cmd-box" style="margin-top:9px;">
+      <span>{{ pkg.remediation_update }}</span>
+      <button type="button" class="btn btn-sm" onclick='copyText({{ pkg.remediation_update | tojson }}, this)'>Salin</button>
+    </div>
+    {% endif %}
+    {% if pkg.remediation_restart %}
+    <div class="cmd-box" style="margin-top:7px;">
+      <span>{{ pkg.remediation_restart }}</span>
+      <button type="button" class="btn btn-sm" onclick='copyText({{ pkg.remediation_restart | tojson }}, this)'>Salin</button>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% else %}
+<div>
+  <div class="drawer-section-title">Mitigasi Sementara (Belum Ada Patch Resmi)</div>
+  <div class="action-box unpatched">
+    {% if pkg.specific_mitigations %}
+      {% for mit in pkg.specific_mitigations %}
+      <div {% if not loop.last %}style="margin-bottom:6px;"{% endif %}>{{ mit }}</div>
+      {% endfor %}
+    {% else %}
+      Patch resmi belum tersedia untuk kerentanan di paket ini. Batasi akses layanan/port terkait, aktifkan aturan firewall/WAF, dan pantau tautan resmi vendor di bawah hingga perbaikan dirilis.
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+
+{% if pkg.pkg_items %}
+<div>
+  <div class="drawer-section-title">Paket dalam Kelompok Ini ({{ pkg.pkg_items | length }})</div>
+  <div class="plain-box" style="display:flex;flex-direction:column;gap:7px;">
+    {% for pi in pkg.pkg_items %}
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;{% if not loop.last %}border-bottom:1px solid var(--border);padding-bottom:6px;{% endif %}">
+      <div>
+        <strong class="mono" style="font-size:12.5px;">{{ pi.package_name }}</strong>
+        <span class="muted" style="font-size:11.5px;">&middot; {{ pi.cve_count }} CVE</span>
+      </div>
+      <div class="mono" style="font-size:12px;">
+        <span class="muted">{{ pi.installed_version }}</span>
+        {% if pkg.tab == 'patched' and pi.fixed_version %}
+        &rarr; <strong style="color:var(--ok);">{{ pi.fixed_version }}</strong>
+        {% endif %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
+<div>
+  <div class="drawer-section-title">Server Terdampak &amp; Versi ({{ pkg.servers | length }})</div>
+  <div class="plain-box" style="display:flex;flex-direction:column;gap:10px;">
+    {% for s in pkg.servers %}
+    <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;{% if not loop.last %}border-bottom:1px solid var(--border);padding-bottom:8px;{% endif %}">
+      <div>
+        <div style="display:flex;align-items:center;gap:6px;">
+          {{ eco_icon(s.server_os, 16) }}
+          <strong class="mono">{{ s.server_name }}</strong>
+        </div>
+        <div class="muted" style="font-size:12px;margin-top:2px;">
+          Sekarang: <span class="mono">{{ s.installed_version }}</span>
+          {% if pkg.tab != 'unpatched' and s.fixed_version %}
+            &rarr; Terbaru: <span class="mono" style="color:var(--ok);font-weight:600;">{{ s.fixed_version }}</span>
+          {% else %}
+            &middot; belum ada patch
+          {% endif %}
+        </div>
+        {% if s.reboot_pending_note %}
+        <div class="muted" style="font-size:11.5px;margin-top:2px;">Server memiliki kernel baru menunggu reboot (lihat tab Sudah Ada Patch &mdash; reboot tidak menambal CVE di tab ini).</div>
+        {% endif %}
+        {% if s.inactive_kernels %}
+        <div class="muted" style="font-size:11.5px;margin-top:2px;">Kernel lama tidak aktif (disimpan, tidak dihapus): <span class="mono">{{ s.inactive_kernels | join(', ') }}</span></div>
+        {% endif %}
+      </div>
+      <div style="align-self:center;display:flex;gap:5px;flex-wrap:wrap;">
+        {% if pkg.tab != 'unpatched' and s.reboot_required %}<span class="badge b-high">Perlu Reboot</span>{% endif %}
+        {% if s.patched_done %}<span class="badge b-ok">Sudah Patch</span>{% elif s.has_patched_avail %}<span class="badge b-high">Belum Patch</span>{% endif %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+
+<div>
+  <div class="drawer-section-title">Daftar CVE dalam Paket Ini ({{ pkg.cves | length }})</div>
+  {% for c in pkg.cves %}
+  <div class="cve-row">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+      <strong class="mono" style="font-size:13.5px;">{{ c.vuln_id }}</strong>
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+        <span class="sev-score sev-{{ c.severity }}"><span>{{ c.severity }}</span><span class="sc-val">{{ "%.1f"|format(c.cvss_score) if c.cvss_score else '—' }}</span></span>
+        {% if c.epss_score is not none %}<span class="badge b-med">EPSS {{ (c.epss_score * 100) | round(1) }}%</span>{% endif %}
+        {% if c.is_kev %}<span class="badge b-exploited">Exploited</span>{% endif %}
+        {% if c.has_poc %}<span class="badge b-poc">PoC Publik</span>{% endif %}
+        {% if c.vendor_priority %}<span class="badge b-low">{{ c.vendor_priority }}</span>{% endif %}
+      </div>
+    </div>
+    <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:8px;">
+      <span>{{ c.summary }}</span>
+      {% if c.has_long_description %}
+      <button type="button" class="btn-link" style="border:none;background:none;color:var(--teal-deep);font-weight:700;font-size:12px;cursor:pointer;padding:0 0 0 4px;"
+              data-short="{{ c.summary }}" data-full="{{ c.description }}" data-expanded="0"
+              onclick="var sp=this.previousElementSibling; var exp=this.getAttribute('data-expanded')==='1'; sp.textContent=exp?this.getAttribute('data-short'):this.getAttribute('data-full'); this.textContent=exp?'Selengkapnya':'Ringkas'; this.setAttribute('data-expanded',exp?'0':'1');">Selengkapnya</button>
+      {% endif %}
+    </div>
+    {% if c.mitigation %}
+    <div style="font-size:12px;padding:7px 10px;border-radius:8px;margin-bottom:8px;background:var(--bg-subtle);border-left:3px solid var(--high);color:var(--text-primary);">
+      <strong>Mitigasi:</strong> {{ c.mitigation }}
+    </div>
+    {% endif %}
+    <div style="display:flex;justify-content:flex-end;gap:6px;flex-wrap:wrap;">
+      {% for src in c.sources %}
+      <a href="{{ src.url }}" target="_blank" rel="noopener noreferrer" class="src-chip" style="padding:2px 8px;font-size:11.5px;">{{ src.label }} &nearr;</a>
+      {% endfor %}
+      {% for poc in c.poc_links or [] %}
+      <a href="{{ poc.url }}" target="_blank" rel="noopener noreferrer" class="src-chip" style="padding:2px 8px;font-size:11.5px;border-color:rgba(154,52,18,0.45);color:#fdba74;">{{ poc.label }} &nearr;</a>
+      {% endfor %}
+      {% if c.is_kev and c.kev_info %}
+      <button type="button" class="src-chip" style="padding:2px 8px;font-size:11.5px;cursor:pointer;"
+              onclick="var p=document.getElementById('kev-pkg-{{ loop.index }}'); if(p){ var show=p.hasAttribute('hidden'); if(show) p.removeAttribute('hidden'); else p.setAttribute('hidden',''); this.textContent='CISA KEV '+(show?'\u25B4':'\u25BE'); }">CISA KEV &#9662;</button>
+      {% endif %}
+    </div>
+    {% if c.is_kev and c.kev_info %}
+    <div id="kev-pkg-{{ loop.index }}" hidden>
+      <div style="margin-top:8px;padding:8px 10px;border-radius:8px;background:var(--bg-subtle);border-left:3px solid var(--crit);font-size:12px;display:flex;flex-direction:column;gap:4px;color:var(--text-secondary);">
+        <div style="font-weight:700;color:var(--crit);">CISA KEV &middot; {{ c.vuln_id }}{% if c.kev_info.date_added %} &middot; Masuk {{ c.kev_info.date_added }}{% endif %}{% if c.kev_info.due_date %} &middot; Batas {{ c.kev_info.due_date }}{% endif %}</div>
+        {% if c.kev_info.name %}<div><strong>Kerentanan:</strong> {{ c.kev_info.name }}{% if c.kev_info.vendor_project %} ({{ c.kev_info.vendor_project }}){% endif %}</div>{% endif %}
+        {% if c.kev_info.short_desc %}<div>{{ c.kev_info.short_desc }}</div>{% endif %}
+        {% if c.kev_info.required_action %}<div><strong>Aksi Wajib CISA:</strong> {{ c.kev_info.required_action }}</div>{% endif %}
+        {% if c.kev_info.ransomware %}<div><strong>Ransomware Campaign:</strong> {{ c.kev_info.ransomware }}</div>{% endif %}
+        {% if c.kev_info.notes %}<div><strong>Referensi KEV:</strong> {{ c.kev_info.notes }}</div>{% endif %}
+        {% if not c.kev_info.from_cache and not c.kev_info.required_action and not c.kev_info.name %}
+        <div>Detail katalog CISA KEV belum tersinkron di cache lokal; jalankan scan/uji koneksi untuk mengunduh cisa_kev.json.</div>
+        {% endif %}
+      </div>
+    </div>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;">
+  <div>
+    <div class="mono" style="font-size:18px;font-weight:700;">{{ item.vuln_id }}</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
+      <span class="sev-score sev-{{ item.severity }}"><span>{{ item.severity }}</span><span class="sc-val">{{ "%.1f"|format(item.cvss_score or 0) }}</span></span>
+      <span class="badge {% if item.runtime == 'Docker' %}b-med{% else %}b-low{% endif %}">{{ item.runtime }}</span>
+      {% if item.is_kev %}<span class="badge b-exploited">Exploited</span>{% endif %}
+      {% if item.has_poc %}<span class="badge b-poc">PoC Publik</span>{% endif %}
+      {% if item.is_eol %}<span class="badge b-eol">Tidak Ada Pembaruan (EOL)</span>{% endif %}
+      {% if item.patch_status == 'unpatched' %}
+        <span class="badge b-unpatched">Belum Ada Patch</span>
+      {% elif item.patch_status == 'eol_no_patch' %}
+        <span class="badge b-eol">EOL &middot; Tanpa Patch</span>
+      {% elif item.patch_status == 'under_investigation' %}
+        <span class="badge b-high">Investigasi Vendor</span>
+      {% elif item.patch_status == 'patched_available' %}
+        <span class="badge b-ok">Patch Tersedia</span>
+      {% elif item.patch_status == 'patched_upstream_only' %}
+        <span class="badge b-med">Patch Upstream</span>
+      {% else %}
+        <span class="badge b-low">{{ item.patch_status }}</span>
+      {% endif %}
+    </div>
+  </div>
+  <button type="button" class="btn btn-sm" onclick="closeDrawer()">Tutup &times;</button>
+</div>
+
+<div class="plain-box">
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;font-size:13px;">
+    <div>
+      <div class="muted" style="font-size:11.5px;">Server</div>
+      <div class="pkg-cell" style="gap:6px;margin-top:2px;">
+        {{ eco_icon(item.server_os or item.ecosystem, 17) }}
+        <strong>{{ item.server_name }}</strong>
+      </div>
+    </div>
+    <div>
+      <div class="muted" style="font-size:11.5px;">Layanan / Instance</div>
+      <div style="margin-top:2px;">
+        <span class="inst-tag"><span class="inst-type">{{ item.layer_label }}</span> <strong class="mono">{{ item.instance_name }}</strong></span>
+      </div>
+    </div>
+    <div>
+      <div class="muted" style="font-size:11.5px;">Paket &amp; Versi</div>
+      <div class="pkg-cell" style="gap:7px;margin-top:3px;">
+        {{ eco_icon(item.package_name ~ ' ' ~ item.ecosystem, 22) }}
+        <div>
+          <div><strong class="mono">{{ item.package_name }}</strong></div>
+          <div class="muted" style="font-size:12px;">Sekarang: <span class="mono">{{ item.installed_version }}</span></div>
+          {% if item.fixed_version %}
+          <div style="font-size:12px;color:var(--ok);font-weight:600;">Terbaru: <span class="mono">{{ item.fixed_version }}</span></div>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+    <div>
+      <div class="muted" style="font-size:11.5px;">Skor CVSS / EPSS</div>
+      <div style="margin-top:3px;">
+        <strong>CVSS {{ "%.1f"|format(item.cvss_score or 0) }}</strong>
+        {% if item.epss_score is not none %}<span class="muted"> &middot; EPSS {{ (item.epss_score * 100) | round(1) }}%</span>{% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<div>
+  <div class="drawer-section-title">Ringkasan Kerentanan</div>
+  <div class="plain-box">
+    <span>{{ item.summary or 'Belum ada deskripsi rinci dari sumber resmi.' }}</span>
+    {% if item.has_long_description %}
+    <button type="button" class="btn-link" style="border:none;background:none;color:var(--teal-deep);font-weight:700;font-size:12px;cursor:pointer;padding:0 0 0 4px;"
+            data-short="{{ item.summary }}" data-full="{{ item.description }}" data-expanded="0"
+            onclick="var sp=this.previousElementSibling; var exp=this.getAttribute('data-expanded')==='1'; sp.textContent=exp?this.getAttribute('data-short'):this.getAttribute('data-full'); this.textContent=exp?'Selengkapnya':'Ringkas'; this.setAttribute('data-expanded',exp?'0':'1');">Selengkapnya</button>
+    {% endif %}
+  </div>
+</div>
+
+<div>
+  <div class="drawer-section-title">Langkah yang Disarankan</div>
+  <div class="action-box {% if item.patch_bucket == 'unpatched' %}unpatched{% else %}patched{% endif %}">
+    <div>
+      {% if item.vendor_status_note %}
+        {{ item.vendor_status_note }}
+      {% elif item.patch_bucket == 'unpatched' %}
+        Patch resmi belum tersedia untuk paket ini. Batasi akses layanan terkait dan pantau tautan sumber resmi di bawah hingga perbaikan rilis.
+      {% else %}
+        Patch resmi sudah tersedia. Jalankan pembaruan paket pada jendela maintenance terdekat.
+      {% endif %}
+    </div>
+    {% if item.patch_bucket != 'unpatched' and item.remediation_cmd %}
+    <div class="cmd-box" style="margin-top:9px;">
+      <span>{{ item.remediation_cmd }}</span>
+      <button type="button" class="btn btn-sm" onclick='copyText({{ item.remediation_cmd | tojson }}, this)'>Salin</button>
+    </div>
+    {% endif %}
+  </div>
+</div>
+
+<div>
+  <div class="drawer-section-title">Sumber Resmi Terpercaya</div>
+  <div style="display:flex;flex-direction:column;gap:8px;">
+    {% for link in item.authoritative_links %}
+    <a href="{{ link.url }}" target="_blank" rel="noopener noreferrer" class="btn" style="justify-content:space-between;height:40px;">
+      <span><strong>{{ link.label }}</strong></span>
+      <span class="muted" style="font-size:12px;">Buka Situs Resmi &nearr;</span>
+    </a>
+    {% else %}
+    {% if not (item.is_kev and item.kev_info) and not item.poc_links %}
+    <div class="muted" style="font-size:12.5px;">Belum ada tautan sumber resmi tersimpan.</div>
+    {% endif %}
+    {% endfor %}
+    {% for poc in item.poc_links or [] %}
+    <a href="{{ poc.url }}" target="_blank" rel="noopener noreferrer" class="btn" style="justify-content:space-between;height:40px;border-color:rgba(154,52,18,0.45);">
+      <span><strong>{{ poc.label }}</strong> <span class="badge b-poc" style="margin-left:6px;font-size:10.5px;">PoC Publik</span></span>
+      <span class="muted" style="font-size:12px;">Lihat PoC &nearr;</span>
+    </a>
+    {% endfor %}
+    {% if item.is_kev and item.kev_info %}
+    <button type="button" class="btn" style="justify-content:space-between;height:40px;"
+            onclick="var p=document.getElementById('kev-item-detail'); if(p){ var show=p.hasAttribute('hidden'); if(show) p.removeAttribute('hidden'); else p.setAttribute('hidden',''); }">
+      <span><strong>CISA KEV ({{ item.vuln_id }})</strong></span>
+      <span class="muted" style="font-size:12px;">Lihat Data Lokal &#9662;</span>
+    </button>
+    <div id="kev-item-detail" hidden>
+      <div class="plain-box" style="border-left:3px solid var(--crit);font-size:12.5px;display:flex;flex-direction:column;gap:4px;">
+        {% if item.kev_info.name %}<div><strong>Kerentanan:</strong> {{ item.kev_info.name }}{% if item.kev_info.vendor_project %} ({{ item.kev_info.vendor_project }}){% endif %}</div>{% endif %}
+        {% if item.kev_info.short_desc %}<div>{{ item.kev_info.short_desc }}</div>{% endif %}
+        {% if item.kev_info.date_added or item.kev_info.due_date %}<div><strong>Tanggal KEV:</strong> Masuk {{ item.kev_info.date_added or '-' }} &middot; Batas {{ item.kev_info.due_date or '-' }}</div>{% endif %}
+        {% if item.kev_info.required_action %}<div><strong>Aksi Wajib CISA:</strong> {{ item.kev_info.required_action }}</div>{% endif %}
+        {% if item.kev_info.ransomware %}<div><strong>Ransomware Campaign:</strong> {{ item.kev_info.ransomware }}</div>{% endif %}
+        {% if item.kev_info.notes %}<div><strong>Referensi KEV:</strong> {{ item.kev_info.notes }}</div>{% endif %}
+      </div>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endif %}

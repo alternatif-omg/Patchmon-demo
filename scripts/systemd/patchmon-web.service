@@ -1,0 +1,29 @@
+[Unit]
+Description=Server Patch & CVE Monitor Web Dashboard (Localhost Only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=patchmon
+Group=patchmon
+WorkingDirectory=/opt/patchmon
+EnvironmentFile=/etc/patchmon/secrets.env
+ExecStart=/opt/patchmon/venv/bin/patchmon serve --config /etc/patchmon/config.yaml
+Restart=on-failure
+RestartSec=5
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ReadWritePaths=/var/lib/patchmon /var/cache/patchmon /var/log/patchmon
+ReadOnlyPaths=/etc/patchmon /opt/patchmon
+MemoryMax=256M
+CPUQuota=50%
+
+[Install]
+WantedBy=multi-user.target

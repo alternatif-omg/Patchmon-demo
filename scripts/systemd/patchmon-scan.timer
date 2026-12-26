@@ -1,0 +1,11 @@
+[Unit]
+Description=Run Server Patch & CVE Monitor Daily Scan
+
+[Timer]
+OnCalendar=*-*-* 02:30:00
+RandomizedDelaySec=15m
+Persistent=true
+Unit=patchmon-scan.service
+
+[Install]
+WantedBy=timers.target

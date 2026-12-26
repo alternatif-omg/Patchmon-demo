@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Akun Saya — patchmon{% endblock %}
+{% block page_title %}Akun Saya{% endblock %}
+{% block content %}
+{% if saved %}<div class="status-banner ok" style="padding:11px 16px;">{{ saved }}</div>{% endif %}
+{% if error %}<div class="status-banner danger" style="padding:11px 16px;">{{ error }}</div>{% endif %}
+<div class="card" style="max-width:560px;">
+  <div class="card-head">
+    <div>
+      <h2 class="card-title">Ganti Password Akun</h2>
+      <p class="card-sub">Login sebagai <strong class="mono">{{ session.email or session.username }}</strong> ({{ session.role }}).</p>
+    </div>
+  </div>
+  <form method="post" action="/account/password">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="field" style="margin-bottom:10px;">
+      <label>Password Saat Ini</label>
+      <input class="input" type="password" name="current_password" required style="width:100%;">
+    </div>
+    <div class="field" style="margin-bottom:10px;">
+      <label>Password Baru (min. 8 karakter)</label>
+      <input class="input" type="password" name="new_password" minlength="8" required style="width:100%;">
+    </div>
+    <div class="field" style="margin-bottom:12px;">
+      <label>Konfirmasi Password Baru</label>
+      <input class="input" type="password" name="confirm_password" minlength="8" required style="width:100%;">
+    </div>
+    <button type="submit" class="btn btn-primary btn-sm">Simpan Password Baru</button>
+  </form>
+</div>
+{% endblock %}
