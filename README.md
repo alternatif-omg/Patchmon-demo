@@ -10,7 +10,7 @@ Pemantau kerentanan (**CVE**), status patch vendor, status masa dukungan (**EOL*
 
 ## 1. Arsitektur Singkat
 
-<img width="930" height="573" alt="image" src="https://github.com/user-attachments/assets/55b5e0db-efd7-438a-897f-50ba506e398f" />
+<img src="docs/assets/patchmon-architecture.png" alt="Arsitektur Sistem & Isolasi Keamanan PatchMon" width="930" />
 
 
 
